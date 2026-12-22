@@ -1,0 +1,17 @@
+{
+  "name": "thachsanh",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5190",
+    "build": "vite build",
+    "check": "for s in 1 4 7 10; do node check.mjs $s $((s+2)) & p=\"$p $!\"; done; for i in $p; do wait $i || f=1; done; exit ${f:-0}"
+  },
+  "dependencies": {
+    "@fontsource-variable/nunito": "^5.3.1",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.4"
+  }
+}
