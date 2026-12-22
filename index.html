@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
     <title>Thạch Sanh: Diệt Chằn Tinh</title>
-    <meta name="claude:search" content="Game sinh tồn 3D góc nhìn thứ 3, kiểu Vampire Survivors (survivors-like, bullet heaven), làm bằng three.js. Người chơi điều khiển Thạch Sanh né đàn quái, vũ khí tự đánh, chọn thẻ nâng cấp và hạ boss Chằn Tinh ở phút thứ 5. Hình cel-shading viền đậm, bối cảnh làng quê Việt Nam." />
+    <meta name="claude:search" content="Game sinh tồn 3D góc nhìn thứ 3, kiểu Vampire Survivors (survivors-like, bullet heaven), làm bằng three.js. Chọn Thạch Sanh, Thánh Gióng, Tấm, Sơn Tinh, Lạc Long Quân hoặc Mai An Tiêm, né đàn quái, vũ khí tự đánh, chọn thẻ nâng cấp. Sáu truyện cổ, mỗi truyện bốn hồi, thêm chế độ sinh tồn 5 phút với boss Chằn Tinh. Hình cel-shading viền đậm, bối cảnh làng quê Việt Nam." />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='22' fill='%23d6312b'/%3E%3Cpath d='M13 42 31 14l4 3-18 27z' fill='%23f5b52e'/%3E%3Cpath d='M25 8c8-3 17 2 18 13-6-4-11-3-15 1l-7-5c0-4 1-7 4-9z' fill='%23f7ebcf'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/style.css" />
   </head>
@@ -21,6 +21,7 @@
       </section>
       <section class="time">
         <b id="clock">0:00</b><span id="goal"></span>
+        <div id="ward" hidden><span id="ward-name"></span><div class="meter"><i id="ward-hp"></i></div></div>
         <div id="boss" hidden><span id="boss-name"></span><div class="meter"><i id="boss-hp"></i></div></div>
       </section>
       <section class="side">
@@ -28,23 +29,44 @@
         <canvas id="map" width="264" height="264" aria-label="Bản đồ nhỏ"></canvas>
         <div class="tools"><button id="mute" title="Tắt tiếng (M)">Tiếng</button><button id="pause" title="Tạm dừng (P)">Dừng</button></div>
       </section>
-      <div class="dash"><div class="meter"><i id="dash"></i></div><span>Lướt</span></div>
+      <div class="moves">
+        <div class="dash"><div class="meter"><i id="dash"></i></div><span>Lướt (Space)</span></div>
+        <div class="dash" id="skill-box"><div class="meter"><i id="skill"></i></div><span id="skill-name"></span></div>
+      </div>
+      <button id="skill-button">Chiêu</button>
       <button id="dash-button">Lướt</button>
       <div id="stick"><i></i></div>
     </div>
+    <div id="cry" role="status"></div>
     <div id="toast" role="status"></div>
+    <div id="shout" aria-hidden="true"></div>
 
     <main id="title" class="screen">
       <h1>Thạch Sanh<span>Diệt Chằn Tinh</span></h1>
-      <p>Sống sót 5 phút. Gom ngọc, chọn thẻ, rồi hạ Chằn Tinh.</p>
-      <button id="start" class="big">Vào trận</button>
+      <p>Sáu truyện cổ, mỗi truyện bốn hồi. Hoặc trụ 5 phút rồi hạ Chằn Tinh.</p>
+      <div class="row-buttons"><button id="start" class="big">Cốt truyện</button><button id="survive" class="quiet">Sinh tồn</button></div>
       <dl class="keys">
         <div><dt>WASD</dt><dd>Di chuyển</dd></div>
         <div><dt>Chuột</dt><dd>Xoay camera</dd></div>
         <div><dt>Space</dt><dd>Lướt</dd></div>
+        <div><dt>F</dt><dd>Chiêu</dd></div>
         <div><dt>Vũ khí</dt><dd>Tự đánh</dd></div>
       </dl>
       <p class="touch-keys">Kéo bên trái để chạy, kéo bên phải để xoay camera. Vũ khí tự đánh.</p>
+    </main>
+
+    <main id="choose" class="screen">
+      <h2>Chọn nhân vật</h2>
+      <div id="heroes"></div>
+      <p id="hero-skill" aria-live="polite"></p>
+      <div class="row-buttons"><button id="enter" class="big">Vào trận</button><button id="choose-back" class="quiet">Về đầu</button></div>
+    </main>
+
+    <main id="tale" class="screen">
+      <h2 id="tale-title"></h2>
+      <div id="chapters"></div>
+      <div id="tale-text" aria-live="polite"></div>
+      <div class="row-buttons"><button id="go" class="big"></button><button id="tale-back" class="quiet">Đổi nhân vật</button></div>
     </main>
 
     <main id="pick" class="screen">
@@ -62,10 +84,13 @@
 
     <main id="end" class="screen">
       <h2 id="end-title"></h2>
+      <div id="end-stars" hidden></div>
       <p id="end-line"></p>
       <dl id="end-stats"></dl>
       <ul id="end-damage" aria-label="Sát thương theo vũ khí"></ul>
-      <button id="again" class="big">Chơi lại</button>
+      <button id="go-on" class="big" hidden>Đánh tiếp</button>
+      <button id="next" class="big" hidden>Hồi tiếp theo</button>
+      <div class="row-buttons"><button id="again" class="big">Chơi lại</button><button id="change" class="quiet">Đổi nhân vật</button></div>
     </main>
     <script type="module" src="/main.js"></script>
   </body>

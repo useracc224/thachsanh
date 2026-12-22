@@ -1,5 +1,6 @@
 // All audio is synthesised: a pentatonic plucked loop, drums, and short effects.
 let ctx, master, music, noise
+let shower
 let muted = false, beat = 0, nextBeat = 0, tense = false, playing = false, gemStep = 0, gemAt = 0
 const last = {}
 
@@ -17,7 +18,17 @@ export function startAudio() {
   const d = noise.getChannelData(0)
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
   nextBeat = ctx.currentTime + 0.1
+  const rain = ctx.createBufferSource(), soft = ctx.createBiquadFilter()
+  rain.buffer = noise
+  rain.loop = true
+  soft.type = 'lowpass'
+  soft.frequency.value = 1500
+  shower = ctx.createGain()
+  shower.gain.value = 0
+  rain.connect(soft).connect(shower).connect(master)
+  rain.start()
 }
+export function setRain(k) { if (ctx) shower.gain.setTargetAtTime(k * 0.13, ctx.currentTime, 0.4) }
 export function toggleMute() {
   muted = !muted
   if (master) master.gain.setTargetAtTime(muted ? 0 : 0.5, ctx.currentTime, 0.03)
@@ -54,6 +65,33 @@ const SOUNDS = {
   death: [0.05, () => tone('triangle', 320 + Math.random() * 120, 70, 0.13, 0.13)],
   swing: [0.08, () => hiss(700, 2600, 0.16, 0.2, { type: 'bandpass' })],
   bow: [0.06, () => { tone('triangle', 620, 210, 0.11, 0.14); hiss(3500, 1500, 0.08, 0.06, { type: 'highpass' }) }],
+  rock: [0.05, () => { hiss(700, 70, 0.16, 0.26); tone('triangle', 130, 55, 0.12, 0.2) }],
+  peaks: [0.08, () => { hiss(600, 40, 0.6, 0.5); tone('sine', 80, 30, 0.55, 0.5) }],
+  dragon: [0.12, () => { hiss(500, 1900, 0.3, 0.16, { type: 'bandpass' }); tone('sine', 380, 760, 0.22, 0.07) }],
+  summon: [0.2, () => { gong(82, 0.35); tone('sawtooth', 90, 240, 0.8, 0.12, { attack: 0.2 }); hiss(300, 2600, 0.9, 0.24, { type: 'bandpass' }) }],
+  throw: [0.08, () => { hiss(500, 1500, 0.12, 0.14, { type: 'bandpass' }); tone('sine', 240, 150, 0.12, 0.14) }],
+  splat: [0.06, () => { hiss(1300, 180, 0.2, 0.34); tone('sine', 190, 60, 0.16, 0.28) }],
+  gash: [0.1, () => { hiss(1600, 120, 0.35, 0.36); tone('sawtooth', 160, 50, 0.24, 0.12) }],
+  called: [0.2, () => [196, 185, 147].forEach((f, i) => tone('sawtooth', f, f * 0.9, 0.3, 0.1, { at: i * 0.09 }))],
+  gnaw: [0.25, () => { tone('square', 150, 110, 0.05, 0.07); hiss(900, 400, 0.05, 0.1) }],
+  fallen: [0.2, () => { hiss(900, 40, 0.9, 0.55); tone('sine', 100, 28, 0.8, 0.5) }],
+  found: [0.1, () => [587, 784, 988, 1175].forEach((f, i) => tone('triangle', f, f, 0.35, 0.16, { at: i * 0.07 }))],
+  done: [0.2, () => { gong(147, 0.4); [440, 587, 880].forEach((f, i) => tone('triangle', f, f, 0.6, 0.18, { at: 0.1 + i * 0.1 })) }],
+  thrust: [0.08, () => { hiss(900, 3200, 0.12, 0.2, { type: 'bandpass' }); tone('triangle', 260, 130, 0.1, 0.12) }],
+  bamboo: [0.1, () => { hiss(1800, 300, 0.2, 0.25); tone('square', 180, 420, 0.1, 0.05) }],
+  bite: [0.09, () => tone('sine', 900, 300, 0.05, 0.07)],
+  place: [0.1, () => tone('sine', 220, 130, 0.12, 0.16)],
+  block: [0.07, () => { tone('triangle', 540, 380, 0.07, 0.11); hiss(1800, 900, 0.05, 0.1) }],
+  break: [0.07, () => hiss(2600, 200, 0.22, 0.28)],
+  mend: [0.3, () => [330, 415, 494].forEach((f, i) => tone('sine', f, f * 1.02, 0.4, 0.08, { at: i * 0.06 }))],
+  blink: [0.2, () => tone('sine', 1300, 180, 0.35, 0.16)],
+  ready: [0.3, () => [587, 880, 1175].forEach((f, i) => tone('triangle', f, f * 1.01, 0.35, 0.12, { at: i * 0.07 }))],
+  cast: [0.1, () => { hiss(300, 4200, 0.28, 0.26, { type: 'bandpass' }); tone('sawtooth', 110, 440, 0.24, 0.09) }],
+  cleave: [0.1, () => { hiss(1200, 40, 0.7, 0.55); tone('sine', 120, 28, 0.6, 0.55); tone('sawtooth', 300, 60, 0.18, 0.12) }],
+  mount: [0.1, () => { gong(110, 0.3); [0, 0.11, 0.22, 0.44, 0.55, 0.66].forEach((at) => tone('triangle', 170, 70, 0.08, 0.28, { at })) }],
+  bird: [0.1, () => [1568, 1976, 2349, 1976, 2637].forEach((f, i) => tone('sine', f, f * 1.06, 0.1, 0.13, { at: i * 0.06 }))],
+  land: [0.1, () => { [1976, 1568, 1175].forEach((f, i) => tone('sine', f, f * 0.96, 0.14, 0.12, { at: i * 0.05 })); hiss(700, 2600, 0.25, 0.2, { type: 'bandpass' }) }],
+  power: [0.2, () => tone('sine', 660, 990, 0.2, 0.1)],
   wave: [0.2, () => [293.7, 440, 587.3].forEach((f, i) => tone('triangle', f, f * 0.995, 0.7, 0.13, { at: i * 0.035 }))],
   launch: [0.08, () => hiss(500, 3800, 0.3, 0.12, { type: 'bandpass' })],
   boom: [0.07, () => { hiss(1500, 60, 0.42, 0.42); tone('sine', 130, 34, 0.35, 0.4) }],
@@ -86,7 +124,8 @@ export function play(e) {
     gemAt = now
     return tone('sine', SCALE[gemStep % 5] * 4 * 2 ** Math.floor(gemStep / 5) / 2, SCALE[gemStep % 5] * 4 * 2 ** Math.floor(gemStep / 5) / 2, 0.12, 0.09)
   }
-  if (e.type === 'boom' && e.source !== 'phao') return
+  if (e.type === 'boom' && e.source !== 'phao' && e.source !== 'banh') return
+  if (e.type === 'slam' && e.from === 'bo') return play({ type: 'boom', source: 'banh' })
   const sound = SOUNDS[e.type]
   if (!sound || now - (last[e.type] ?? 0) < sound[0]) return
   last[e.type] = now

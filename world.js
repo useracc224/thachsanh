@@ -1,8 +1,8 @@
 // The valley: sky, light, ground, terraces, mountains, scenery and grass.
 import * as THREE from 'three'
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
-import { ARENA, GROUND_GLSL, PLAZA, POND, groundY, pathDistance, props, rng } from './map.js'
-import { PROP_PARTS, U, build, ink, toon } from './models.js'
+import { ARENA, GROUND_GLSL, LANDS, PLAZA, POND, groundY, pathDistance, rng } from './map.js'
+import { PROP_PARTS, U, build, ink, lump, mesh, toon } from './models.js'
 
 const NOISE = `
 float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
@@ -10,18 +10,37 @@ float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
 float fbm(vec2 p){return noise(p)*.55+noise(p*2.1+7.)*.3+noise(p*4.3+3.)*.15;}
 `
+// Three tones of turf, and how much road, paving and carved plaza there is. Set per land.
+const G = {
+  turfA: { value: new THREE.Vector3() }, turfB: { value: new THREE.Vector3() }, turfC: { value: new THREE.Vector3() },
+  road: { value: 1 }, slabs: { value: 1 }, plaza: { value: 1 },
+}
 const GRASS = `
+uniform vec3 turfA,turfB,turfC;
 vec3 grassColor(vec2 q){
   float a=fbm(q*.075),b=fbm(q*.22+20.);
-  vec3 c=mix(vec3(.105,.33,.05),vec3(.27,.55,.07),smoothstep(.36,.62,a));
-  return mix(c,vec3(.52,.66,.1),smoothstep(.56,.7,b)*.6);
+  vec3 c=mix(turfA,turfB,smoothstep(.36,.62,a));
+  return mix(c,turfC,smoothstep(.56,.7,b)*.6);
 }`
 
-// Dusk rises to 1 when Chằn Tinh arrives.
+// grass: share of the blades shown. bank: colour laid over the terraces, or none to hide them.
+// tint: pulls sky and fog towards one colour, by the second number.
+const LOOK = {
+  lang: { turf: [[0.105, 0.33, 0.05], [0.27, 0.55, 0.07], [0.52, 0.66, 0.1]], road: 1, slabs: 1, plaza: 1, grass: 1, bank: '#ffffff', flowers: true, lotus: true, hills: true },
+  rung: { turf: [[0.04, 0.19, 0.05], [0.11, 0.33, 0.07], [0.3, 0.42, 0.1]], road: 1, slabs: 0, plaza: 0, grass: 1, bank: '#7fa87a', flowers: true, lotus: true, hills: true, tint: ['#6f9a68', 0.3] },
+  hang: { turf: [[0.2, 0.19, 0.27], [0.34, 0.32, 0.42], [0.4, 0.48, 0.56]], road: 0, slabs: 0, plaza: 0, grass: 0 },
+  bien: { turf: [[0.78, 0.58, 0.3], [0.9, 0.73, 0.43], [0.96, 0.84, 0.58]], road: 0, slabs: 0, plaza: 0, grass: 0, hills: true, sea: true, tint: ['#9fe4ee', 0.22] },
+  nui: { turf: [[0.17, 0.24, 0.1], [0.36, 0.4, 0.18], [0.56, 0.5, 0.33]], road: 1, slabs: 0, plaza: 0, grass: 0.55, bank: '#b0a890', flowers: true, hills: true, tint: ['#b9c4cf', 0.25] },
+  trai: { turf: [[0.24, 0.14, 0.07], [0.38, 0.25, 0.12], [0.47, 0.38, 0.17]], road: 1, slabs: 0, plaza: 0, grass: 0.3, bank: '#c09a68', hills: true, tint: ['#d08a58', 0.25] },
+}
+
+// Lights blended by view.mood: 0 morning, 1 noon, 2 late sun, 3 the red dusk of Chằn Tinh, 4 night, 5 under the mountain.
 const MOODS = {
-  sun: ['#fff0cf', '#ff9a5c'], sunPower: [2.9, 2.5],
-  sky: ['#bfe4ff', '#b48ad0'], ground: ['#7f9a5a', '#5a3b50'], fill: [1.75, 1.45],
-  fog: ['#c4e2ea', '#e58a62'], top: ['#3d9be0', '#3a2a63'], low: ['#d9f1ec', '#ff9d5c'],
+  sun: ['#ffdcb4', '#fff0cf', '#ffbe70', '#ff9a5c', '#9dbcff', '#b9a8ff'], sunPower: [2.6, 2.9, 2.9, 2.5, 1.7, 1.5],
+  sky: ['#cfe2ff', '#bfe4ff', '#ecd0d8', '#b48ad0', '#6d86d8', '#7a80d0'], ground: ['#8a9a6a', '#7f9a5a', '#8a7048', '#5a3b50', '#34466a', '#5a3a6a'], fill: [1.7, 1.75, 1.5, 1.45, 1.6, 2.1],
+  fog: ['#e6ebd8', '#c4e2ea', '#f2c88c', '#e58a62', '#2f467c', '#1c1836'], top: ['#6fb4e6', '#3d9be0', '#4c7fc6', '#3a2a63', '#0d1638', '#0b0a18'], low: ['#ffe9cf', '#d9f1ec', '#ffd692', '#ff9d5c', '#4a66a8', '#1f1a3c'],
+  near: [26, 45, 42, 45, 34, 18], far: [170, 215, 205, 215, 190, 84],
+  sunX: [34, 24, -20, -30, 18, 12], sunY: [30, 46, 34, 28, 44, 46], sunZ: [22, 18, 26, 20, -20, 10],
 }
 
 // The bronze drum face, carved into the plaza.
@@ -59,7 +78,7 @@ function drumTexture() {
   return t
 }
 
-function ground() {
+function ground(wet) {
   const geo = new THREE.PlaneGeometry(136, 136, 136, 136).rotateX(-Math.PI / 2)
   const pos = geo.attributes.position
   for (let i = 0; i < pos.count; i++) pos.setY(i, groundY(pos.getX(i), pos.getZ(i)))
@@ -67,11 +86,11 @@ function ground() {
   const material = new THREE.MeshLambertMaterial()
   const drum = { value: drumTexture() }
   material.onBeforeCompile = (s) => {
-    s.uniforms.drum = drum
+    Object.assign(s.uniforms, { drum, wet, uTime: U.uTime }, G)
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vQ;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvQ=position.xz;')
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec2 vQ; uniform sampler2D drum; ${NOISE} ${GRASS} ${GROUND_GLSL}
+      varying vec2 vQ; uniform sampler2D drum; uniform float wet,uTime,road,slabs,plaza; ${NOISE} ${GRASS} ${GROUND_GLSL}
       vec3 stones(vec2 q){
         vec2 i=floor(q),f=fract(q); float a=9.,b=9.; vec2 id;
         for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
@@ -85,15 +104,19 @@ function ground() {
       float r=length(vQ),wob=fbm(vQ*.6)*1.1;
       float path=pathDistance(vQ)+wob;
       vec3 st=stones(vQ*.72);
-      float dirt=smoothstep(2.75,2.45,path);
+      float dirt=smoothstep(2.75,2.45,path)*road;
       col=mix(col,vec3(.42,.27,.1)*(.85+.3*noise(vQ*2.)),dirt);
       vec3 slab=mix(vec3(.66,.5,.29),vec3(.86,.7,.44),st.y);
-      float inside=smoothstep(2.2,2.05,path)*step(st.z,.93);
+      float inside=smoothstep(2.2,2.05,path)*step(st.z,.93)*slabs;
       col=mix(col,slab*mix(.8,1.,smoothstep(.07,.2,st.x)),inside*smoothstep(.05,.08,st.x));
       float shore=length(vQ-vec2(${POND.x}.,${POND.z}.))+wob*.8;
       col=mix(col,vec3(.52,.36,.16),smoothstep(9.6,9.2,shore));
-      if(r<${PLAZA}.5)col=mix(col,texture2D(drum,vQ/${2 * PLAZA}.+.5).rgb,smoothstep(${PLAZA}.,${PLAZA - 0.06},r));
-      col*=mix(1.,.62,smoothstep(.25,0.,abs(r-${PLAZA}.05)));
+      if(r<${PLAZA}.5)col=mix(col,texture2D(drum,vQ/${2 * PLAZA}.+.5).rgb,smoothstep(${PLAZA}.,${PLAZA - 0.06},r)*plaza);
+      col*=mix(1.,.62,smoothstep(.25,0.,abs(r-${PLAZA}.05))*plaza);
+      if(wet>.01){
+        vec2 cell=floor(vQ*1.7); float age=fract(uTime*1.4+hash(cell)); vec2 at=fract(vQ*1.7)-.3-.4*vec2(hash(cell+3.),hash(cell+8.));
+        col*=1.-.3*wet; col+=wet*.35*(1.-age)*smoothstep(.05,0.,abs(length(at)-age*.32));
+      }
       diffuseColor.rgb=col;`)
   }
   const m = new THREE.Mesh(geo, material)
@@ -172,15 +195,16 @@ function sky(uniforms) {
         vec3 d=normalize(vD); vec3 c=mix(low,top,smoothstep(0.,.55,d.y));
         vec2 q=d.xz/(d.y+.22)*1.5+uTime*.006;
         float n=fbm(q)+.22*fbm(q*3.);
-        float cloud=smoothstep(.6,.66,n)*smoothstep(.02,.2,d.y);
+        // No clouds under the mountain, where the sky is all but black.
+        float cloud=smoothstep(.6,.66,n)*smoothstep(.02,.2,d.y)*smoothstep(.1,.4,dot(low,vec3(1.)));
         c=mix(c,mix(low,vec3(1.),.72)*mix(.86,1.,smoothstep(.66,.82,n)),cloud*.92);
         gl_FragColor=vec4(c,1.);
       }`,
   }))
 }
 
-function scenery(scene) {
-  const kinds = new Map()
+function scenery(props) {
+  const kinds = new Map(), group = new THREE.Group()
   for (const p of props) kinds.set(p.kind, [...(kinds.get(p.kind) ?? []), p])
   const o = new THREE.Object3D()
   for (const [kind, list] of kinds) {
@@ -197,8 +221,42 @@ function scenery(scene) {
     })
     line.instanceMatrix = main.instanceMatrix
     main.castShadow = main.receiveShadow = true
-    scene.add(main, line)
+    group.add(main, line)
   }
+  return group
+}
+
+// Open water: the sea round the island, or a flood over everything low.
+function water(from, to) {
+  const m = new THREE.Mesh(new THREE.RingGeometry(from, to, 96, 6).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, fog: true,
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uTime: U.uTime, flood: { value: from ? 0 : 1 } },
+    vertexShader: `varying vec2 q; varying float high; varying float vDepth;
+      void main(){ vec4 w=modelMatrix*vec4(position,1.); q=w.xz; high=w.y; vec4 mv=viewMatrix*w; vDepth=-mv.z; gl_Position=projectionMatrix*mv; }`,
+    fragmentShader: `${NOISE} ${GROUND_GLSL} varying vec2 q; varying float high; varying float vDepth; uniform float uTime,flood; uniform vec3 fogColor; uniform float fogNear,fogFar;
+      void main(){
+        float n=noise(q*.5+uTime*.3)+noise(q*.9-uTime*.25), r=length(q), deep=high-groundY(q);
+        vec3 c=mix(vec3(.05,.42,.5),vec3(.02,.2,.42),mix(smoothstep(62.,110.,r),.55,flood));
+        if(flood>.5)c=mix(c,vec3(.34,.3,.2),.35);
+        c+=smoothstep(.05,0.,abs(n-1.02))*.28;
+        float edge=mix(r-61.5-1.6*sin(uTime*.9+n),deep*6.,flood);
+        c=mix(vec3(.95,1.,.97),c,smoothstep(0.,1.4,edge+n*.4));
+        float a=mix(smoothstep(-1.,1.5,edge),smoothstep(0.,.3,deep)*.78,flood);
+        c=mix(c,fogColor,smoothstep(fogNear,fogFar,vDepth));
+        gl_FragColor=vec4(c,a*.94);
+      }`,
+  }))
+  m.renderOrder = -1
+  return m
+}
+
+// A ring of rock that closes off the sky line underground.
+function caveWall() {
+  const rand = rng(61)
+  return mesh(Array.from({ length: 46 }, (_, i) => {
+    const a = (i / 46) * Math.PI * 2, d = 67 + rand() * 7, r = 6 + rand() * 4
+    return [lump(r, 1), ['#241f38', '#5a5082'], [Math.cos(a) * d, 5 + rand() * 8, Math.sin(a) * d], [rand() * 3, rand() * 3, 0], [1, 1.9 + rand(), 1]]
+  }))
 }
 
 function pond(scene) {
@@ -235,6 +293,7 @@ function pond(scene) {
   const line = new THREE.Mesh(geo, ink({ width: 0.7 }))
   line.position.copy(lotus.position)
   scene.add(water, lotus, line)
+  return [lotus, line]
 }
 
 function grass(count) {
@@ -258,7 +317,7 @@ function grass(count) {
   // Lambert keeps it in the same light and shadow as the ground; normals point straight up.
   const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide })
   material.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, U)
+    Object.assign(s.uniforms, U, G)
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
       attribute vec4 spot; attribute float tip; uniform float uTime; uniform vec3 uPlayer; varying vec2 vQ; varying float vTip;`)
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal=vec3(0.,1.,0.);')
@@ -295,6 +354,69 @@ function flowers() {
 }
 const noiseIndex = (x, z) => Math.abs(Math.floor(Math.sin(x * 0.09) * 2 + Math.cos(z * 0.08) * 2))
 
+// Rain, petals and fireflies: quads in a box that wraps around the camera, moved on the GPU.
+const DRIFT = {
+  petal: { count: 130, size: [0.075, 0.05], fall: 0.9, color: '#ffc2d4', glow: 1 },
+  rain: { count: 1500, size: [0.014, 0.62], fall: 24, color: '#d6ecff', glow: 1 },
+  firefly: { count: 170, size: [0.075, 0.075], fall: 0, color: '#d8ff6a', glow: 2.6 },
+}
+function drift(kind, few) {
+  const { count, size, fall, color, glow } = DRIFT[kind]
+  const geo = new THREE.InstancedBufferGeometry(), plane = new THREE.PlaneGeometry(2, 2)
+  geo.index = plane.index
+  geo.setAttribute('position', plane.attributes.position)
+  const rand = rng(kind.length), n = few ? count >> 1 : count
+  geo.setAttribute('seed', new THREE.InstancedBufferAttribute(Float32Array.from({ length: n * 4 }, rand), 4))
+  const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: { uTime: U.uTime, amount: { value: 0 }, tint: { value: new THREE.Color(color).multiplyScalar(glow) } },
+    vertexShader: `attribute vec4 seed; uniform float uTime,amount; varying vec2 q; varying float a;
+      void main(){
+        q=position.xy; vec3 room=vec3(44.,${kind === 'firefly' ? '5.' : '20.'},44.), v=vec3(${kind === 'rain' ? '-3.,' : '.7,'}${(-fall).toFixed(1)},.4);
+        vec3 p=seed.xyz*room+v*uTime*(.8+.4*seed.w);
+        ${kind === 'rain' ? '' : 'p+=vec3(sin(uTime*(.6+seed.w)+seed.x*40.),.5*sin(uTime*(.9+seed.y)+seed.z*30.),cos(uTime*(.5+seed.z)+seed.y*40.));'}
+        vec3 base=vec3(cameraPosition.x,${kind === 'firefly' ? '2.6' : 'cameraPosition.y'},cameraPosition.z);
+        p=mod(p-base+room*.5,room)-room*.5+base;
+        a=step(seed.w,amount)${kind === 'firefly' ? '*pow(.5+.5*sin(uTime*(1.5+seed.x*2.)+seed.y*30.),2.)' : ''};
+        vec4 mv=viewMatrix*vec4(p,1.);
+        vec2 s=position.xy*vec2(${size[0]},${size[1]});
+        ${kind === 'petal' ? 'float t=uTime*(1.+seed.x)+seed.y*6.; s=mat2(cos(t),-sin(t),sin(t),cos(t))*vec2(s.x,s.y*(.35+.65*abs(sin(t*1.7))));' : kind === 'rain' ? 's.x+=s.y*.1;' : ''}
+        mv.xy+=s; a*=smoothstep(1.,3.,-mv.z); gl_Position=projectionMatrix*mv;
+      }`,
+    fragmentShader: `uniform vec3 tint; varying vec2 q; varying float a;
+      void main(){ float k=${kind === 'rain' ? '.42*(1.-abs(q.y))' : 'smoothstep(1.,.55,length(q))'}*a; if(k<.02)discard; gl_FragColor=vec4(tint,k); }`,
+  }))
+  m.frustumCulled = false
+  m.visible = false
+  m.renderOrder = 8
+  return { mesh: m, set(k) { m.material.uniforms.amount.value = k; m.visible = k > 0.01 } }
+}
+
+// A skein of white egrets crossing the valley.
+function egrets() {
+  const pos = [], flap = []
+  for (const s of [-1, 1]) {
+    pos.push(0, 0, 0.35, 0, 0, -0.3, s * 1.1, 0.1, 0.05, s * 1.1, 0.1, 0.05, 0, 0, -0.3, s * 2.1, 0, -0.45)
+    flap.push(0, 0, 1, 1, 0, 1.7)
+  }
+  pos.push(-0.1, 0, 0.3, 0.1, 0, 0.3, 0, 0.05, 1.1, -0.1, 0, -0.3, 0.1, 0, -0.3, 0, 0, -1.2)
+  flap.push(0, 0, 0, 0, 0, 0)
+  const geo = new THREE.InstancedBufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('flap', new THREE.Float32BufferAttribute(flap, 1))
+  const spots = []
+  for (let i = 0; i < 11; i++) { const side = i % 2 ? 1 : -1, k = Math.ceil(i / 2); spots.push(side * k * 2.6, Math.sin(i * 2) * 0.7, -k * 2.4, i * 0.6) }
+  geo.setAttribute('spot', new THREE.InstancedBufferAttribute(new Float32Array(spots), 4))
+  const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+    side: THREE.DoubleSide, uniforms: { uTime: U.uTime, tint: { value: new THREE.Color() } },
+    vertexShader: `attribute vec4 spot; attribute float flap; uniform float uTime;
+      void main(){ vec3 p=position; p.y+=flap*sin(uTime*5.+spot.w)*.55; gl_Position=projectionMatrix*modelViewMatrix*vec4(p+spot.xyz,1.); }`,
+    fragmentShader: 'uniform vec3 tint; void main(){ gl_FragColor=vec4(tint,1.); }',
+  }))
+  m.frustumCulled = false
+  return m
+}
+
 export function createWorld(scene, { lowPower = false } = {}) {
   const skyColors = { top: { value: new THREE.Color() }, low: { value: new THREE.Color() } }
   const sun = new THREE.DirectionalLight()
@@ -306,29 +428,69 @@ export function createWorld(scene, { lowPower = false } = {}) {
   sun.shadow.normalBias = 0.05
   const fill = new THREE.HemisphereLight()
   scene.fog = new THREE.Fog(0xffffff, 45, 215)
-  const dome = sky(skyColors)
-  scene.add(sun, sun.target, fill, dome, ground(), terraces(), mountains(), flowers(), grass(lowPower ? 5000 : 15000))
-  scenery(scene)
-  pond(scene)
+  const dome = sky(skyColors), wet = { value: 0 }, flock = egrets()
+  const petals = drift('petal', lowPower), rain = drift('rain', lowPower), fireflies = drift('firefly', lowPower)
+  scene.add(petals.mesh, rain.mesh, fireflies.mesh, flock)
+  const blades = lowPower ? 5000 : 15000
+  const banks = terraces(), hills = mountains(), blooms = flowers(), turf = grass(blades), lotus = pond(scene)
+  scene.add(sun, sun.target, fill, dome, ground(wet), banks, hills, blooms, turf)
+  // What only some lands need is made on the first visit and then kept.
+  const kept = {}
+  const once = (key, make) => { if (!kept[key]) { kept[key] = make(); scene.add(kept[key]) } return kept[key] }
+  let look = null, tone = null
+  const dye = new THREE.Color()
 
   const pair = (key) => MOODS[key].map((v) => (typeof v === 'string' ? new THREE.Color(v) : v))
   const mood = Object.fromEntries(Object.keys(MOODS).map((k) => [k, pair(k)]))
-  let dusk = -1
+  const from = new THREE.Vector3(), grey = new THREE.Color('#7d93a0')
   return {
-    setDusk(k) {
-      if (k === dusk) return
-      dusk = k
-      const mix = (target, key) => target.lerpColors(...mood[key], k)
-      mix(sun.color, 'sun'); mix(fill.color, 'sky'); mix(fill.groundColor, 'ground'); mix(scene.fog.color, 'fog')
-      mix(skyColors.top.value, 'top'); mix(skyColors.low.value, 'low')
-      sun.intensity = THREE.MathUtils.lerp(...mood.sunPower, k)
-      fill.intensity = THREE.MathUtils.lerp(...mood.fill, k)
+    setLand(name, flooded) {
+      look = LOOK[name]
+      tone = look.tint ? dye.set(look.tint[0]) : null
+      ;['turfA', 'turfB', 'turfC'].forEach((k, i) => G[k].value.set(...look.turf[i]))
+      for (const k of ['road', 'slabs', 'plaza']) G[k].value = look[k]
+      turf.visible = look.grass > 0
+      turf.geometry.instanceCount = Math.round(blades * look.grass)
+      banks.visible = Boolean(look.bank)
+      if (look.bank) banks.material.color.set(look.bank)
+      hills.visible = Boolean(look.hills)
+      blooms.visible = Boolean(look.flowers)
+      for (const m of lotus) m.visible = Boolean(look.lotus)
+      for (const k in kept) kept[k].visible = false
+      once(name, () => scenery(LANDS[name].props)).visible = true
+      if (look.sea) { const m = once('sea', () => water(56, 420)); m.visible = true; m.position.y = 0.06 }
+      if (name === 'hang') once('wall', caveWall).visible = true
+      if (flooded) { const m = once('flood', () => water(0, 68)); m.visible = true; m.position.y = 0.14 }
+    },
+    // k: view.mood. storm: 0 dry to 1 pouring.
+    setMood(k, storm, time) {
+      const i = Math.min(4, Math.floor(k)), u = k - i
+      const mix = (target, key, dull = 0) => target.lerpColors(mood[key][i], mood[key][i + 1], u).lerp(grey, storm * dull)
+      const stain = (target) => { if (tone) target.lerp(tone, look.tint[1] * (1 - Math.max(0, k - 2.4) / 2)) }
+      const num = (key) => THREE.MathUtils.lerp(mood[key][i], mood[key][i + 1], u)
+      mix(sun.color, 'sun', 0.3); mix(fill.color, 'sky'); mix(fill.groundColor, 'ground'); mix(scene.fog.color, 'fog', 0.6)
+      mix(skyColors.top.value, 'top', 0.65); mix(skyColors.low.value, 'low', 0.6)
+      stain(scene.fog.color); stain(skyColors.low.value)
+      sun.intensity = num('sunPower') * (1 - storm * 0.42)
+      fill.intensity = num('fill')
+      scene.fog.near = num('near') * (1 - storm * 0.4)
+      scene.fog.far = num('far') * (1 - storm * 0.25)
+      from.set(num('sunX'), num('sunY'), num('sunZ'))
+      wet.value = storm
+      rain.set(storm)
+      petals.set(Math.max(0, 1 - Math.abs(k - 0.8) / 1.6) * (1 - storm))
+      fireflies.set(Math.min(1, Math.max(0, k - 2.2) / 1.8) * (1 - storm))
+      const a = time * 0.05
+      flock.position.set(Math.cos(a) * 62, 27 + Math.sin(time * 0.2) * 3, Math.sin(a) * 62)
+      flock.rotation.y = -a
+      flock.visible = storm < 0.5 && k < 4.5
+      flock.material.uniforms.tint.value.set('#ffffff').lerp(scene.fog.color, 0.25)
     },
     follow(p, camera) {
       // Snap to shadow texels so edges do not crawl while running.
       const texel = 60 / size, x = Math.round(p.x / texel) * texel, z = Math.round(p.z / texel) * texel
       sun.target.position.set(x, 0, z)
-      sun.position.set(x + 26, 44, z + 20)
+      sun.position.set(x + from.x, from.y, z + from.z)
       dome.position.copy(camera.position)
     },
   }
